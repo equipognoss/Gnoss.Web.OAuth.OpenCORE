@@ -11,51 +11,53 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace Gnoss.Web.OAuth.Infrastructure.Persistence.Repositories
+namespace Gnoss.Web.OAuth.Infrastructure.Persistence.Repositories;
+
+public sealed class TokenRepository(IDbContextFactory<AppDbContext> dbFactory, IConnectionMultiplexer redis, IOptions<OAuthSettings> options, ILogger<TokenRepository> logger) : ITokenRepository
 {
-    public sealed class TokenRepository(IDbContextFactory<AppDbContext> dbFactory, IConnectionMultiplexer redis, IOptions<OAuthSettings> options, ILogger<TokenRepository> logger) : ITokenRepository
+    private sealed record TokenCacheEntry(string TokenSecret, Guid? UsuarioID);
+
+    public async Task<OAuthToken?> GetActiveTokenAsync(string token, CancellationToken ct = default)
     {
-        private sealed record TokenCacheEntry(string TokenSecret, Guid? UsuarioID);
+        var cacheKey = $"oauth:token:{token}";
+        var ttl = TimeSpan.FromMinutes(options.Value.TokenCacheMinutes);
 
-        public async Task<OAuthToken?> GetActiveTokenAsync(string token, CancellationToken ct = default)
+        try
         {
-            var cacheKey = $"oauth:token:{token}";
-            var ttl = TimeSpan.FromMinutes(options.Value.TokenCacheMinutes);
-
-            try
+            var cached = await redis.GetDatabase().StringGetAsync(cacheKey);
+            if (cached.HasValue)
             {
-                var cached = await redis.GetDatabase().StringGetAsync(cacheKey);
-                if (cached.HasValue)
+                var entry = JsonSerializer.Deserialize<TokenCacheEntry>((string)cached!);
+                if (entry is not null)
                 {
-                    var entry = JsonSerializer.Deserialize<TokenCacheEntry>((string)cached!);
-                    if (entry is not null)
-                        return new OAuthToken { Token = token, TokenSecret = entry.TokenSecret, UsuarioID = entry.UsuarioID, State = 1 };
+                    return new OAuthToken { Token = token, TokenSecret = entry.TokenSecret, UsuarioID = entry.UsuarioID, State = 1 };
                 }
             }
-            catch (RedisException ex)
-            {
-                logger.LogWarning(ex, "Redis no disponible al leer caché de token. Consultando BD.");
-            }
-
-            await using var ctx = await dbFactory.CreateDbContextAsync(ct);
-
-            var row = await ctx.OAuthTokens
-                .AsNoTracking()
-                .Where(t => t.Token == token /*&& t.State == 1*/)
-                .FirstOrDefaultAsync(ct);
-
-            if (row is null)
-                return null;
-
-            try
-            {
-                var entry = new TokenCacheEntry(row.TokenSecret, row.UsuarioID);
-                await redis.GetDatabase().StringSetAsync(cacheKey, JsonSerializer.Serialize(entry), ttl);
-            }
-            catch (RedisException) { }
-
-            return row;
         }
-    }
+        catch (RedisException ex)
+        {
+            logger.LogWarning(ex, "Redis no disponible al leer caché de token. Consultando BD.");
+        }
 
+        await using var ctx = await dbFactory.CreateDbContextAsync(ct);
+
+        var row = await ctx.OAuthTokens
+            .AsNoTracking()
+            .Where(t => t.Token == token /*&& t.State == 1*/)
+            .FirstOrDefaultAsync(ct);
+
+        if (row is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            var entry = new TokenCacheEntry(row.TokenSecret, row.UsuarioID);
+            await redis.GetDatabase().StringSetAsync(cacheKey, JsonSerializer.Serialize(entry), ttl);
+        }
+        catch (RedisException) { }
+
+        return row;
+    }
 }

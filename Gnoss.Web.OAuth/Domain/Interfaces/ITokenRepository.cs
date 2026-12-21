@@ -2,10 +2,9 @@
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace Gnoss.Web.OAuth.Domain.Interfaces
+namespace Gnoss.Web.OAuth.Domain.Interfaces;
+
+public interface ITokenRepository
 {
-    public interface ITokenRepository
-    {
-        Task<OAuthToken?> GetActiveTokenAsync(string token, CancellationToken ct = default);
-    }
+    Task<OAuthToken?> GetActiveTokenAsync(string token, CancellationToken ct = default);
 }

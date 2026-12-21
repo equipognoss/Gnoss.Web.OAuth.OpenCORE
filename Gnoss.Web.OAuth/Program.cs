@@ -24,7 +24,8 @@ using System.Reflection;
 using System.Threading.RateLimiting;
 using System.Threading.Tasks;
 
-Serilog.ILogger _startupLogger = LoggingService.ConfigurarBasicStartupSerilog().CreateBootstrapLogger().ForContext<Program>(); ;
+Serilog.ILogger _startupLogger = LoggingService.ConfigurarBasicStartupSerilog().CreateBootstrapLogger().ForContext<Program>();
+;
 try
 {
     var builder = WebApplication.CreateBuilder(args);
@@ -90,7 +91,7 @@ try
         else if (dbProvider.Equals("1", StringComparison.OrdinalIgnoreCase))
         {
             options.UseOracle(connectionString, o =>
-            {                
+            {
                 o.CommandTimeout(15);
             });
         }
@@ -101,12 +102,14 @@ try
                 o.EnableRetryOnFailure(maxRetryCount: 3);
                 o.CommandTimeout(15);
             });
-        }            
+        }
 
         options.UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking);
 
         if (builder.Environment.IsDevelopment())
+        {
             options.EnableSensitiveDataLogging();
+        }
     });
 
     builder.Services.AddSingleton<IConnectionMultiplexer>(_ =>
